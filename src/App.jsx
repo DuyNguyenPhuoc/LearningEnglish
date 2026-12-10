@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, Sparkles, BookOpen, Trash2, Loader2, ListFilter, Volume2, Mic, MicOff, Menu, Network } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { fetchWordDetails, parseTextToWords, CACHE_KEY } from './services/dictionary';
+import { fetchTokenDetails, parseTextToWords, CACHE_KEY } from './services/dictionary';
 import { playWordAudio, stopWordAudio } from './services/audioPlayer';
 import WordCard from './components/WordCard';
 import LessonsView from './components/LessonsView';
@@ -146,7 +146,7 @@ function App() {
 
     const audioUrl = item.phonetics?.[accent]?.audio;
     await playWordAudio({
-      word: item.word,
+      word: item.speakText?.[accent] || item.word,
       accent,
       audioUrl
     });
@@ -236,7 +236,7 @@ function App() {
     // Process words in batches or sequence
     const wordDetails = [];
     for (const word of words) {
-      const details = await fetchWordDetails(word);
+      const details = await fetchTokenDetails(word);
       wordDetails.push(details);
     }
 

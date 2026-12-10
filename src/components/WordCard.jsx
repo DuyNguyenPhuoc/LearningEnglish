@@ -19,7 +19,7 @@ const WordCard = ({ item, isActive, onSelectPhoneme }) => {
   const handlePlayAudio = async (accent = 'us', audioUrl = null, playKey = null) => {
     setPlayingAccent(playKey || accent);
     await playWordAudio({
-      word: item.word,
+      word: item.speakText?.[accent] || item.word,
       accent,
       // '' (no recording for this variant) skips straight to TTS instead of playing another variant
       audioUrl: audioUrl ?? item.phonetics?.[accent]?.audio,
@@ -39,6 +39,9 @@ const WordCard = ({ item, isActive, onSelectPhoneme }) => {
   // Helper to determine word stress from IPA
   const getStressInfo = (ipaString) => {
     if (!ipaString) return null;
+    if (item.isNumber && ipaString.trim().includes(' ')) {
+      return 'Số gồm nhiều từ: mỗi từ giữ trọng âm của riêng nó, và từ cuối cùng được nhấn mạnh nhất.';
+    }
     if (ipaString.includes('ˈ')) {
       const cleanIPA = ipaString.replace(/[\/]/g, '');
       const mainStressIdx = cleanIPA.indexOf('ˈ');
@@ -111,24 +114,35 @@ const WordCard = ({ item, isActive, onSelectPhoneme }) => {
       }
     }
     
+    // Multi-word IPA (numbers, e.g. /ˈtwenti wʌn/): keep each word together so lines only break between words
+    const wordGroups = [[]];
+    symbols.forEach((s) => {
+      if (s.text === ' ') wordGroups.push([]);
+      else wordGroups[wordGroups.length - 1].push(s);
+    });
+
     return (
-      <span className="flex items-center">
-        /
-        {symbols.map((s, idx) => (
-          s.isPhoneme ? (
-            <button
-              key={idx}
-              onClick={() => onSelectPhoneme && onSelectPhoneme(s.text)}
-              className="hover:text-primary-600 hover:bg-primary-50 rounded px-0.5 transition-colors cursor-pointer"
-              title={`View detail for /${s.text}/`}
-            >
-              {s.text}
-            </button>
-          ) : (
-            <span key={idx} className="opacity-40">{s.text}</span>
-          )
+      <span className="flex flex-wrap items-center gap-x-2">
+        {wordGroups.map((group, gi) => (
+          <span key={gi} className="inline-flex items-center whitespace-nowrap">
+            {gi === 0 && '/'}
+            {group.map((s, idx) => (
+              s.isPhoneme ? (
+                <button
+                  key={idx}
+                  onClick={() => onSelectPhoneme && onSelectPhoneme(s.text)}
+                  className="hover:text-primary-600 hover:bg-primary-50 rounded px-0.5 transition-colors cursor-pointer"
+                  title={`View detail for /${s.text}/`}
+                >
+                  {s.text}
+                </button>
+              ) : (
+                <span key={idx} className="opacity-40">{s.text}</span>
+              )
+            ))}
+            {gi === wordGroups.length - 1 && '/'}
+          </span>
         ))}
-        /
       </span>
     );
   };
@@ -153,7 +167,7 @@ const WordCard = ({ item, isActive, onSelectPhoneme }) => {
     { id: 'overview', label: 'TỔNG QUAN', icon: <Info size={14} /> },
     { id: 'usage', label: 'VÍ DỤ & CỤM TỪ', icon: <Book size={14} /> },
     { id: 'pronunciation', label: 'CÁCH PHÁT ÂM', icon: <Mic2 size={14} /> },
-  ];
+  ].filter(tab => !(item.isNumber && tab.id === 'usage'));
 
   // Every pronunciation, grouped by the parts of speech that share it
   // (e.g. record: noun /ˈrekɔːd/, verb /rɪˈkɔːd/). Older cached results only have phonetics.uk/us.
@@ -200,6 +214,14 @@ const WordCard = ({ item, isActive, onSelectPhoneme }) => {
         <div className="flex justify-between items-start mb-3">
           <div>
             <h3 className="text-xl sm:text-2xl font-black text-slate-800 capitalize mb-1">{item.word}</h3>
+            {item.isNumber && (
+              <div className="text-xs text-slate-500 mb-1 space-y-0.5">
+                <p><span className="text-[9px] font-black px-1 rounded bg-blue-100 text-blue-600 mr-1">US</span>{item.spelled.us}</p>
+                {item.spelled.uk !== item.spelled.us && (
+                  <p><span className="text-[9px] font-black px-1 rounded bg-orange-100 text-orange-600 mr-1">UK</span>{item.spelled.uk}</p>
+                )}
+              </div>
+            )}
             {item.baseWord && (
               <p className="text-[10px] text-slate-400 mb-1">
                 Dạng biến đổi của <span className="font-black text-slate-600">{item.baseWord}</span>
@@ -303,7 +325,38 @@ const WordCard = ({ item, isActive, onSelectPhoneme }) => {
 
       <div className="p-3 sm:p-5 flex-1 min-h-[200px] sm:min-h-[250px] bg-white">
         <AnimatePresence mode="wait">
-          {activeTab === 'overview' && (
+          {activeTab === 'overview' && item.isNumber && (
+            <motion.div key="overview-number" className="space-y-4">
+              <h4 className="text-[10px] font-black text-slate-300 uppercase tracking-tighter">Phiên âm từng từ trong số</h4>
+              <ul className="space-y-1.5">
+                {item.numberParts.map((part) => (
+                  <li key={part.word} className="flex items-start gap-2 text-xs">
+                    <span className="font-black text-slate-700 w-16 shrink-0 pt-0.5">{part.word}</span>
+                    <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+                    {['uk', 'us'].map((acc) => part[acc] && (
+                      <span key={acc} className="flex items-center gap-1 font-mono text-slate-600">
+                        <span className={`text-[9px] font-black px-1 rounded font-sans ${acc === 'uk' ? 'bg-orange-100 text-orange-600' : 'bg-blue-100 text-blue-600'}`}>
+                          {acc.toUpperCase()}
+                        </span>
+                        {renderClickableIpa(part[acc])}
+                      </span>
+                    ))}
+                    {!part.uk && !part.us && (
+                      <span className="text-[10px] text-red-400">Không tìm thấy phiên âm</span>
+                    )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {item.spelled.uk !== item.spelled.us && (
+                <p className="text-[10px] text-slate-400 border-t border-slate-100 pt-3">
+                  Người Anh (UK) thêm "and" trước phần chục/đơn vị: {item.spelled.uk}.
+                </p>
+              )}
+            </motion.div>
+          )}
+
+          {activeTab === 'overview' && !item.isNumber && (
             <motion.div key="overview" className="space-y-6">
               {/* Vietnamese Meanings */}
               <div className="space-y-4">
